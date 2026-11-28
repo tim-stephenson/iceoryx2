@@ -44,7 +44,7 @@ pub(crate) enum SubscriberType {
     ),
 }
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// Represents the receiving endpoint of a publish-subscribe based communication.
 pub struct Subscriber {
     pub(crate) value: Parc<SubscriberType>,

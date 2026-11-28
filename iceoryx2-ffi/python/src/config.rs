@@ -1190,7 +1190,7 @@ pub fn default_config_file_name() -> FileName {
     FileName(iceoryx2::config::Config::default_config_file_name())
 }
 
-#[pymodule]
+#[pymodule(module = "iceoryx2")]
 pub mod config {
     #[pymodule_export]
     use super::{

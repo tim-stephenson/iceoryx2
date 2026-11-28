@@ -10,6 +10,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+use crate::python_types::{PayloadKind, ensure};
 use crate::{error::ClientCreateError, type_storage::TypeStorage};
 use iceoryx2::service::marker::{CustomHeaderMarker, CustomPayloadMarker};
 use pyo3::prelude::*;
@@ -45,7 +46,7 @@ pub(crate) enum PortFactoryClientType {
     Local(Parc<LocalPortFactoryClient<'static>>),
 }
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// Factory to create a new `Client` port/endpoint for `MessagingPattern.RequestResponse`
 /// based communication.
 pub struct PortFactoryClient {
@@ -113,30 +114,28 @@ impl PortFactoryClient {
             override_request_preallocation: self.override_request_preallocation.clone(),
         }
     }
+
+    /// Sets the maximum slice length that a user can allocate with
+    /// `Client.loan_slice` or `Client.loan_slice_uninit`.
+    pub(crate) fn initial_max_slice_len_unchecked(&self, value: usize) -> Self {
+        let _guard = self.factory.lock();
+        match &self.value {
+            PortFactoryClientType::Ipc(v) => {
+                let this = unsafe { (*v.lock()).__internal_partial_clone() };
+                let this = this.initial_max_slice_len(value);
+                self.clone_ipc(this)
+            }
+            PortFactoryClientType::Local(v) => {
+                let this = unsafe { (*v.lock()).__internal_partial_clone() };
+                let this = this.initial_max_slice_len(value);
+                self.clone_local(this)
+            }
+        }
+    }
 }
 
 #[pymethods]
 impl PortFactoryClient {
-    #[getter]
-    pub fn __request_payload_type_details(&self) -> Option<Py<PyAny>> {
-        self.request_payload_type_details.clone().value
-    }
-
-    #[getter]
-    pub fn __request_header_type_details(&self) -> Option<Py<PyAny>> {
-        self.request_header_type_details.clone().value
-    }
-
-    #[getter]
-    pub fn __response_payload_type_details(&self) -> Option<Py<PyAny>> {
-        self.response_payload_type_details.clone().value
-    }
-
-    #[getter]
-    pub fn __response_header_type_details(&self) -> Option<Py<PyAny>> {
-        self.response_header_type_details.clone().value
-    }
-
     /// Reduces the preallocated `RequestMut` count.
     /// The return value is clamped between ``1`` and the worst case
     /// preallocated `RequestMut` count required
@@ -201,30 +200,23 @@ impl PortFactoryClient {
         }
     }
 
-    /// Sets the maximum slice length that a user can allocate with
-    /// `Client.loan_slice` or `Client.loan_slice_uninit`.
-    pub fn __initial_max_slice_len(&self, value: usize) -> Self {
-        let _guard = self.factory.lock();
-        match &self.value {
-            PortFactoryClientType::Ipc(v) => {
-                let this = unsafe { (*v.lock()).__internal_partial_clone() };
-                let this = this.initial_max_slice_len(value);
-                self.clone_ipc(this)
-            }
-            PortFactoryClientType::Local(v) => {
-                let this = unsafe { (*v.lock()).__internal_partial_clone() };
-                let this = this.initial_max_slice_len(value);
-                self.clone_local(this)
-            }
-        }
+    /// Sets the maximum slice length that a user can allocate.
+    pub fn initial_max_slice_len(&self, value: usize) -> PyResult<Self> {
+        ensure(
+            self.request_payload_type_details.kind == PayloadKind::Slice,
+            "`initial_max_slice_len()` requires a `Slice` payload",
+        )?;
+        Ok(self.initial_max_slice_len_unchecked(value))
     }
 
-    /// Defines the allocation strategy that is used when the provided
-    /// `PortFactoryClient.initial_max_slice_len` is exhausted. This happens when the user
-    /// acquires more than max slice len in `Client.loan_slice` or `Client.loan_slice_uninit`.
-    pub fn __allocation_strategy(&self, value: &AllocationStrategy) -> Self {
+    /// Defines the allocation strategy that is used when the memory is exhausted.
+    pub fn allocation_strategy(&self, value: &AllocationStrategy) -> PyResult<Self> {
+        ensure(
+            self.request_payload_type_details.kind != PayloadKind::FixedSize,
+            "`allocation_strategy()` requires a `Slice` or `Flatbuffer` payload",
+        )?;
         let _guard = self.factory.lock();
-        match &self.value {
+        Ok(match &self.value {
             PortFactoryClientType::Ipc(v) => {
                 let this = unsafe { (*v.lock()).__internal_partial_clone() };
                 let this = this.allocation_strategy(value.clone().into());
@@ -235,7 +227,17 @@ impl PortFactoryClient {
                 let this = this.allocation_strategy(value.clone().into());
                 self.clone_local(this)
             }
-        }
+        })
+    }
+
+    /// Sets the maximum initial reserved memory that the underlying allocator reserves for the
+    /// flatbuffer builder.
+    pub fn initial_reserved_memory(&self, value: usize) -> PyResult<Self> {
+        ensure(
+            self.request_payload_type_details.kind == PayloadKind::Flatbuffer,
+            "`initial_reserved_memory()` requires a `Flatbuffer` payload",
+        )?;
+        Ok(self.initial_max_slice_len_unchecked(value))
     }
 
     /// Defines the maximal active requests the `Client` can send. Smallest possible value is ``1``.

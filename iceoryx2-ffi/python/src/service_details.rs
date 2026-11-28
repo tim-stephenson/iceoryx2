@@ -28,7 +28,7 @@ pub(crate) enum ServiceDetailsType {
     Local(iceoryx2::service::ServiceDetails<crate::LocalService>),
 }
 
-#[pyclass(str = "{0:#?}")]
+#[pyclass(module = "iceoryx2._iceoryx2", str = "{0:#?}")]
 /// Represents all the `Service` information that one can acquire with `Service.list`.
 pub struct ServiceDetails(pub(crate) ServiceDetailsType);
 

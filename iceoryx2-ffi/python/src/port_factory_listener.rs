@@ -33,7 +33,7 @@ pub(crate) enum PortFactoryListenerType {
     Local(LocalPortFactoryListener<'static>),
 }
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// Factory to create a new `Listener` port/endpoint for `MessagingPattern.Event` based
 /// communication.
 pub struct PortFactoryListener {

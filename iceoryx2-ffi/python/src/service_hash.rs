@@ -12,7 +12,7 @@
 
 use pyo3::prelude::*;
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// The unique id of a `Service`
 pub struct ServiceHash(pub iceoryx2::service::service_hash::ServiceHash);
 

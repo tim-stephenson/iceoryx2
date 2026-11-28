@@ -13,7 +13,7 @@
 use crate::error::SemanticStringError;
 use pyo3::prelude::*;
 
-#[pyclass(str = "{0:?}", eq)]
+#[pyclass(module = "iceoryx2._iceoryx2", str = "{0:?}", eq)]
 #[derive(PartialEq)]
 /// Relocatable (inter-process shared memory compatible) ``SemanticString`` implementation for
 /// `ServiceName`. All modification operations ensure that never an

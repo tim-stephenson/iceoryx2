@@ -10,6 +10,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+use crate::payload_access;
+use crate::python_types::{self, PayloadKind, ensure};
 use core::mem::MaybeUninit;
 
 use iceoryx2::service::marker::{CustomHeaderMarker, CustomPayloadMarker};
@@ -45,7 +47,7 @@ pub(crate) enum SampleMutUninitType {
     ),
 }
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// Acquired by a `Publisher` via
 ///  * `Publisher.loan_uninit`,
 ///  * `Publisher.loan_slice_uninit`,
@@ -58,31 +60,12 @@ pub struct SampleMutUninit {
     pub(crate) value: Parc<SampleMutUninitType>,
     pub(crate) payload_type_details: TypeStorage,
     pub(crate) user_header_type_details: TypeStorage,
+    pub(crate) builder: payload_access::FlatbufferBuilderCell,
 }
 
-#[pymethods]
+// Rust-only helpers that are not exposed to Python.
 impl SampleMutUninit {
-    #[getter]
-    pub fn __payload_type_details(&self) -> Option<Py<PyAny>> {
-        self.payload_type_details.clone().value
-    }
-
-    #[getter]
-    pub fn __user_header_type_details(&self) -> Option<Py<PyAny>> {
-        self.user_header_type_details.clone().value
-    }
-
-    #[getter]
-    pub fn __slice_len(&self) -> usize {
-        match &*self.value.lock() {
-            SampleMutUninitType::Ipc(Some(v)) => v.payload().len(),
-            SampleMutUninitType::Local(Some(v)) => v.payload().len(),
-            _ => fatal_panic!(from "Sample::__slice_len()",
-                "Accessing a released sample."),
-        }
-    }
-
-    pub fn __truncate(&self, number_of_elements: usize) {
+    pub(crate) fn truncate_unchecked(&self, number_of_elements: usize) {
         match &mut *self.value.lock() {
             SampleMutUninitType::Ipc(Some(v)) => v.truncate(number_of_elements),
             SampleMutUninitType::Local(Some(v)) => v.truncate(number_of_elements),
@@ -91,7 +74,6 @@ impl SampleMutUninit {
         }
     }
 
-    #[getter]
     pub fn __available_payload_memory(&self) -> usize {
         match &*self.value.lock() {
             SampleMutUninitType::Ipc(Some(v)) => v.__internal_available_payload_memory(),
@@ -183,7 +165,10 @@ impl SampleMutUninit {
             }
         }
     }
+}
 
+#[pymethods]
+impl SampleMutUninit {
     #[getter]
     /// Returns the `HeaderPublishSubscribe` of the `Sample`.
     pub fn header(&self) -> HeaderPublishSubscribe {
@@ -235,5 +220,88 @@ impl SampleMutUninit {
                 v.take();
             }
         }
+    }
+
+    /// Writes the provided value into the sample and returns the initialized `SampleMut`.
+    pub fn write_payload(&self, t: &Bound<'_, PyAny>) -> PyResult<SampleMut> {
+        ensure(
+            self.payload_type_details.kind != PayloadKind::Flatbuffer,
+            "`write_payload()` is not available for `Flatbuffer` payloads",
+        )?;
+        python_types::copy_value(
+            t,
+            self.payload_type_details.value.as_ref(),
+            self.payload_ptr(),
+        )?;
+        Ok(self.__assume_init())
+    }
+
+    /// Shortens the payload to its first ``number_of_elements`` elements, so that only those are
+    /// sent.
+    ///
+    /// It has no effect when ``number_of_elements`` is not smaller than the current number of
+    /// elements. Fails when it is called for data types which are not a slice.
+    pub fn truncate(&self, number_of_elements: usize) -> PyResult<()> {
+        ensure(
+            self.payload_type_details.kind == PayloadKind::Slice,
+            "`truncate()` requires a `Slice` payload",
+        )?;
+        self.truncate_unchecked(number_of_elements);
+        Ok(())
+    }
+
+    /// Returns the payload.
+    ///
+    /// It is a `Slice` when the payload type is a `Slice`, otherwise a `ctypes.POINTER` to the
+    /// payload type.
+    pub fn payload(slf: &Bound<'_, Self>) -> PyResult<Py<PyAny>> {
+        let this = slf.borrow();
+        payload_access::payload(
+            slf.as_any(),
+            &this.payload_type_details,
+            this.payload_ptr(),
+            this.header().number_of_elements(),
+        )
+    }
+
+    /// Returns a `ctypes.POINTER` to the user header.
+    pub fn user_header(slf: &Bound<'_, Self>) -> PyResult<Py<PyAny>> {
+        let this = slf.borrow();
+        payload_access::user_header(
+            slf.as_any(),
+            &this.user_header_type_details,
+            this.user_header_ptr(),
+        )
+    }
+
+    /// Returns the flatbuffer builder to produce the data that shall be sent.
+    pub fn flatbuffer_builder(
+        &self,
+        py: Python<'_>,
+    ) -> PyResult<payload_access::FlatbufferBuilder> {
+        self.builder
+            .get_or_create(py, || self.__available_payload_memory())
+    }
+
+    /// Extracts the value of the uninitialized payload and labels the `SampleMutUninit` as initialized `SampleMut`.
+    ///
+    /// After this call the `SampleMutUninit` is no longer usable.
+    #[pyo3(signature = (root = None))]
+    pub fn assume_init(
+        &self,
+        py: Python<'_>,
+        root: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<SampleMut> {
+        payload_access::assume_init(
+            py,
+            &self.payload_type_details,
+            &self.builder,
+            || self.__available_payload_memory(),
+            root,
+            || self.__assume_init(),
+            |buffer_ptr, buffer_len, payload_offset| {
+                self.__assume_init_flatbuffer(buffer_ptr, buffer_len, payload_offset)
+            },
+        )
     }
 }

@@ -14,7 +14,7 @@ use crate::error::SemanticStringError;
 use iceoryx2::prelude::SemanticString;
 use pyo3::prelude::*;
 
-#[pyclass(str = "{0:?}", eq)]
+#[pyclass(module = "iceoryx2._iceoryx2", str = "{0:?}", eq)]
 #[derive(PartialEq)]
 /// Relocatable (inter-process shared memory compatible) ``SemanticString`` implementation for
 /// `AttributeKey`.

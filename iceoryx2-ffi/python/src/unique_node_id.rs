@@ -15,7 +15,7 @@ use pyo3::prelude::*;
 
 use crate::service_type::ServiceType;
 
-#[pyclass(str = "{0:?}", from_py_object)]
+#[pyclass(module = "iceoryx2._iceoryx2", str = "{0:?}", from_py_object)]
 #[derive(Clone, PartialEq)]
 /// The system-wide unique id of a `Node`
 pub struct UniqueNodeId(pub iceoryx2::identifiers::UniqueNodeId);

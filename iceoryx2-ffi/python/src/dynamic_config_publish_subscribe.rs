@@ -16,7 +16,7 @@ use pyo3::prelude::*;
 use crate::parc::Parc;
 use crate::port_factory_publish_subscribe::PortFactoryPublishSubscribeType;
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// The dynamic configuration of a `MessagingPattern.PublishSubscribe` service.
 /// Port counts reflect the current state of the service when accessed.
 /// The view keeps the service open while it is referenced.

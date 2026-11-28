@@ -10,6 +10,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+use crate::python_types;
 use iceoryx2::service::marker::CustomKeyMarker;
 use iceoryx2_log::fatal_panic;
 use pyo3::prelude::*;
@@ -18,7 +19,6 @@ use crate::entry_handle_mut::{EntryHandleMut, EntryHandleMutType};
 use crate::error::EntryHandleMutError;
 use crate::parc::Parc;
 use crate::port_name::PortName;
-use crate::type_detail::TypeDetail;
 use crate::type_storage::TypeStorage;
 use crate::unique_writer_id::UniqueWriterId;
 
@@ -28,7 +28,7 @@ pub(crate) enum WriterType {
     Local(Option<iceoryx2::port::writer::Writer<crate::LocalService, CustomKeyMarker>>),
 }
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// Represents the writing endpoint of a blackboard based communication.
 pub struct Writer {
     pub(crate) value: Parc<WriterType>,
@@ -37,11 +37,6 @@ pub struct Writer {
 
 #[pymethods]
 impl Writer {
-    #[getter]
-    pub fn __key_type_details(&self) -> Option<Py<PyAny>> {
-        self.key_type_storage.clone().value
-    }
-
     #[getter]
     /// Returns the `UniqueWriterId` of the `Writer`
     pub fn id(&self) -> UniqueWriterId {
@@ -64,36 +59,46 @@ impl Writer {
         }
     }
 
-    /// Creates an `EntryHandleMut` for direct write access to the value. There can be only one
-    /// `EntryHandleMut` per value. On failure it returns `EntryHandleMutError` describing the
-    /// failure.
-    pub fn __entry(&self, key: usize, value_type_details: TypeDetail) -> PyResult<EntryHandleMut> {
-        match &*self.value.lock() {
+    /// Creates an `EntryHandleMut` for direct write access to the value.
+    ///
+    /// There can be only one `EntryHandleMut` per value. On failure it returns
+    /// `EntryHandleMutError` describing the failure.
+    pub fn entry(
+        &self,
+        key: &Bound<'_, PyAny>,
+        value: &Bound<'_, PyAny>,
+    ) -> PyResult<EntryHandleMut> {
+        python_types::ensure_layout(key, self.key_type_storage.value.as_ref())?;
+        let key = python_types::addressof(key)?;
+        let value_type_details = python_types::fixed_size_type_detail(value)?;
+        let mut entry_handle = match &*self.value.lock() {
             WriterType::Ipc(Some(v)) => {
                 let entry_handle = unsafe {
                     v.__internal_entry(key as *const u8, &value_type_details.0)
                         .map_err(|e| EntryHandleMutError::new_err(format!("{e:?}")))?
                 };
-                Ok(EntryHandleMut {
+                EntryHandleMut {
                     value: Parc::new(EntryHandleMutType::Ipc(Some(entry_handle))),
                     value_type_storage: TypeStorage::new(),
                     value_type_details,
-                })
+                }
             }
             WriterType::Local(Some(v)) => {
                 let entry_handle = unsafe {
                     v.__internal_entry(key as *const u8, &value_type_details.0)
                         .map_err(|e| EntryHandleMutError::new_err(format!("{e:?}")))?
                 };
-                Ok(EntryHandleMut {
+                EntryHandleMut {
                     value: Parc::new(EntryHandleMutType::Local(Some(entry_handle))),
                     value_type_storage: TypeStorage::new(),
                     value_type_details,
-                })
+                }
             }
             _ => fatal_panic!(from "Writer::entry()",
                     "Accessing a deleted writer."),
-        }
+        };
+        entry_handle.set_value_type(value.clone().unbind());
+        Ok(entry_handle)
     }
 
     /// Releases the `Writer`.

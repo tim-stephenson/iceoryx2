@@ -32,7 +32,7 @@ pub(crate) enum PortFactoryNotifierType {
     Local(LocalPortFactoryNotifier<'static>),
 }
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// Factory to create a new `Notifier` port/endpoint for `MessagingPattern.Event` based
 /// communication.
 pub struct PortFactoryNotifier {

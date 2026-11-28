@@ -14,7 +14,7 @@ use pyo3::prelude::*;
 
 use crate::{attribute::Attribute, attribute_key::AttributeKey, attribute_value::AttributeValue};
 
-#[pyclass(str = "{0:?}", eq)]
+#[pyclass(module = "iceoryx2._iceoryx2", str = "{0:?}", eq)]
 #[derive(PartialEq)]
 /// Represents a single service attribute (key-value) pair that can be defined when the service
 /// is being created.

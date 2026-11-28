@@ -14,7 +14,7 @@ use pyo3::prelude::*;
 
 use crate::error::InvalidAlignmentValue;
 
-#[pyclass(str = "{0:?}", eq)]
+#[pyclass(module = "iceoryx2._iceoryx2", str = "{0:?}", eq)]
 #[derive(PartialEq)]
 /// Contains the alignment memory can have.
 pub struct Alignment(pub(crate) iceoryx2::prelude::Alignment);

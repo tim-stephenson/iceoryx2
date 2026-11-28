@@ -42,7 +42,7 @@ pub(crate) enum PortFactorySubscriberType {
     Local(Parc<LocalPortFactorySubscriber<'static>>),
 }
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// Factory to create a new `Subscriber` port/endpoint for
 /// `MessagingPattern.PublishSubscribe` based communication.
 pub struct PortFactorySubscriber {

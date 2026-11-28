@@ -24,7 +24,7 @@ pub(crate) enum NotifierType {
     Local(Option<iceoryx2::port::notifier::Notifier<crate::LocalService>>),
 }
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// Represents the sending endpoint of an event based communication.
 pub struct Notifier(pub(crate) Parc<NotifierType>);
 

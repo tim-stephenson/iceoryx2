@@ -12,7 +12,7 @@
 
 use pyo3::prelude::*;
 
-#[pyclass(eq, str = "{0:?}")]
+#[pyclass(module = "iceoryx2._iceoryx2", eq, str = "{0:?}")]
 #[derive(PartialEq, Eq)]
 /// The system-wide unique id of a `Reader`.
 pub struct UniqueReaderId(pub iceoryx2::identifiers::UniqueReaderId);

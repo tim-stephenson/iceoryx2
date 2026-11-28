@@ -10,6 +10,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+use crate::python_types;
 use iceoryx2::service::marker::CustomKeyMarker;
 use iceoryx2_log::fatal_panic;
 use pyo3::prelude::*;
@@ -18,7 +19,6 @@ use crate::entry_handle::{EntryHandle, EntryHandleType, InternalValueStorage};
 use crate::error::EntryHandleError;
 use crate::parc::Parc;
 use crate::port_name::PortName;
-use crate::type_detail::TypeDetail;
 use crate::type_storage::TypeStorage;
 use crate::unique_reader_id::UniqueReaderId;
 
@@ -27,7 +27,7 @@ pub(crate) enum ReaderType {
     Local(Option<iceoryx2::port::reader::Reader<crate::LocalService, CustomKeyMarker>>),
 }
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// Represents the reading endpoint of a blackboard based communication.
 pub struct Reader {
     pub(crate) value: Parc<ReaderType>,
@@ -36,11 +36,6 @@ pub struct Reader {
 
 #[pymethods]
 impl Reader {
-    #[getter]
-    pub fn __key_type_details(&self) -> Option<Py<PyAny>> {
-        self.key_type_storage.clone().value
-    }
-
     #[getter]
     /// Returns the `UniqueReaderId` of the `Reader`
     pub fn id(&self) -> UniqueReaderId {
@@ -63,16 +58,20 @@ impl Reader {
         }
     }
 
-    /// Creates an EntryHandle for direct read access to the value. On failure
-    /// it returns `EntryHandleError` describing the failure.
-    pub fn __entry(&self, key: usize, value_type_details: TypeDetail) -> PyResult<EntryHandle> {
-        match &*self.value.lock() {
+    /// Creates an `EntryHandle` for direct read access to the value.
+    ///
+    /// On failure it returns `EntryHandleError` describing the failure.
+    pub fn entry(&self, key: &Bound<'_, PyAny>, value: &Bound<'_, PyAny>) -> PyResult<EntryHandle> {
+        python_types::ensure_layout(key, self.key_type_storage.value.as_ref())?;
+        let key = python_types::addressof(key)?;
+        let value_type_details = python_types::fixed_size_type_detail(value)?;
+        let mut entry_handle = match &*self.value.lock() {
             ReaderType::Ipc(Some(v)) => {
                 let entry_handle = unsafe {
                     v.__internal_entry(key as *const u8, &value_type_details.0)
                         .map_err(|e| EntryHandleError::new_err(format!("{e:?}")))?
                 };
-                Ok(EntryHandle {
+                EntryHandle {
                     value: Parc::new(EntryHandleType::Ipc(entry_handle)),
                     value_type_details: value_type_details.clone(),
                     value_type_storage: TypeStorage::new(),
@@ -80,14 +79,14 @@ impl Reader {
                         value_buffer: core::ptr::null_mut::<u8>(),
                         value_type_details: value_type_details.clone(),
                     }),
-                })
+                }
             }
             ReaderType::Local(Some(v)) => {
                 let entry_handle = unsafe {
                     v.__internal_entry(key as *const u8, &value_type_details.0)
                         .map_err(|e| EntryHandleError::new_err(format!("{e:?}")))?
                 };
-                Ok(EntryHandle {
+                EntryHandle {
                     value: Parc::new(EntryHandleType::Local(entry_handle)),
                     value_type_details: value_type_details.clone(),
                     value_type_storage: TypeStorage::new(),
@@ -95,11 +94,14 @@ impl Reader {
                         value_buffer: core::ptr::null_mut::<u8>(),
                         value_type_details: value_type_details.clone(),
                     }),
-                })
+                }
             }
             _ => fatal_panic!(from "Reader::entry()",
                     "Accessing a deleted reader."),
-        }
+        };
+        entry_handle.set_value_type(value.clone().unbind());
+        entry_handle.set_value_ptr();
+        Ok(entry_handle)
     }
 
     /// Releases the `Reader`.

@@ -10,6 +10,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+use crate::payload_access;
 use iceoryx2::service::marker::{CustomHeaderMarker, CustomPayloadMarker};
 use iceoryx2_log::fatal_panic;
 use pyo3::prelude::*;
@@ -29,7 +30,7 @@ pub(crate) enum ResponseType {
     Local(Option<LocalResponse>),
 }
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// It stores the payload and can be received by the `PendingResponse` after a `RequestMut` was
 /// sent to a `Server` via the `Client`.
 pub struct Response {
@@ -40,26 +41,6 @@ pub struct Response {
 
 #[pymethods]
 impl Response {
-    #[getter]
-    pub fn __response_payload_type_details(&self) -> Option<Py<PyAny>> {
-        self.response_payload_type_details.clone().value
-    }
-
-    #[getter]
-    pub fn __response_header_type_details(&self) -> Option<Py<PyAny>> {
-        self.response_header_type_details.clone().value
-    }
-
-    #[getter]
-    pub fn __slice_len(&self) -> usize {
-        match &*self.value.lock() {
-            ResponseType::Ipc(Some(v)) => v.payload().len(),
-            ResponseType::Local(Some(v)) => v.payload().len(),
-            _ => fatal_panic!(from "RequestMutUninit::__slice_len()",
-                "Accessing a released request."),
-        }
-    }
-
     #[getter]
     /// Returns the `ResponseHeader`
     pub fn header(&self) -> ResponseHeader {
@@ -118,5 +99,59 @@ impl Response {
                 v.take();
             }
         }
+    }
+
+    /// Returns the payload of the response.
+    ///
+    /// It is a `Slice` when the payload type is a `Slice`, otherwise a `ctypes.POINTER` to the
+    /// payload type.
+    pub fn payload(slf: &Bound<'_, Self>) -> PyResult<Py<PyAny>> {
+        let this = slf.borrow();
+        payload_access::payload(
+            slf.as_any(),
+            &this.response_payload_type_details,
+            this.payload_ptr(),
+            this.header().number_of_elements(),
+        )
+    }
+
+    /// Returns a `ctypes.POINTER` to the response header.
+    pub fn user_header(slf: &Bound<'_, Self>) -> PyResult<Py<PyAny>> {
+        let this = slf.borrow();
+        payload_access::user_header(
+            slf.as_any(),
+            &this.response_header_type_details,
+            this.user_header_ptr(),
+        )
+    }
+
+    /// Returns the serialized flatbuffer data as bytes.
+    ///
+    /// Only available when the payload type is a `Flatbuffer`.
+    pub fn payload_bytes(slf: &Bound<'_, Self>) -> PyResult<payload_access::ByteSlice> {
+        let this = slf.borrow();
+        let header = this.header();
+        payload_access::payload_bytes(
+            slf.as_any(),
+            &this.response_payload_type_details,
+            this.payload_ptr(),
+            header.number_of_elements(),
+            header.payload_offset(),
+        )
+    }
+
+    /// Returns the root of the flatbuffer.
+    ///
+    /// Only available when the payload type is a `Flatbuffer`.
+    pub fn payload_root(slf: &Bound<'_, Self>) -> PyResult<Py<PyAny>> {
+        let this = slf.borrow();
+        let header = this.header();
+        payload_access::payload_root(
+            slf.as_any(),
+            &this.response_payload_type_details,
+            this.payload_ptr(),
+            header.number_of_elements(),
+            header.payload_offset(),
+        )
     }
 }

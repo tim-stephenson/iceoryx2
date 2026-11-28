@@ -34,7 +34,7 @@ pub(crate) enum PortFactoryEventType {
     Local(iceoryx2::service::port_factory::event::PortFactory<crate::LocalService>),
 }
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// The factory for `MessagingPattern.Event`. It can acquire dynamic and static service
 /// information and create `Notifier` or `Listener` ports.
 pub struct PortFactoryEvent(pub(crate) Parc<PortFactoryEventType>);

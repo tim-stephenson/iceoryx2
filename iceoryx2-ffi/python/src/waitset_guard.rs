@@ -31,7 +31,7 @@ pub(crate) enum WaitSetGuardType {
     Local(StorageType<crate::LocalService>),
 }
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// Is returned when something is attached to the `WaitSet`. As soon as it goes out
 /// of scope, the attachment is detached.
 pub struct WaitSetGuard(pub(crate) WaitSetGuardType);

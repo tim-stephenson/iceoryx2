@@ -12,7 +12,7 @@
 
 use pyo3::prelude::*;
 
-#[pyclass(str = "{0:?}")]
+#[pyclass(module = "iceoryx2._iceoryx2", str = "{0:?}")]
 /// Returned by `Node.cleanup_dead_nodes()`. Contains the cleanup report of the call
 /// and contains the number of dead nodes that were successfully cleaned up and how many
 /// could not be cleaned up.

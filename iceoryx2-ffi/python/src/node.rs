@@ -34,7 +34,7 @@ pub(crate) enum NodeType {
     Local(iceoryx2::node::Node<crate::LocalService>),
 }
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// The central entry point of iceoryx2. Represents a node of the iceoryx2
 /// system. One process can have arbitrary many nodes but usually it should be
 /// only one node per process.

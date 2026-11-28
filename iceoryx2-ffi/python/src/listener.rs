@@ -27,7 +27,7 @@ pub(crate) enum ListenerType {
     Local(Option<Arc<iceoryx2::port::listener::Listener<crate::LocalService>>>),
 }
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// Represents the receiving endpoint of an event based communication.
 pub struct Listener(pub(crate) ListenerType);
 

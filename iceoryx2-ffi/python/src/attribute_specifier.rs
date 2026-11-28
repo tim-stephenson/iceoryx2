@@ -17,7 +17,7 @@ use crate::{
     error::AttributeDefinitionError,
 };
 
-#[pyclass(str = "{0:?}")]
+#[pyclass(module = "iceoryx2._iceoryx2", str = "{0:?}")]
 /// Represents a single service attribute (key-value) pair that can be defined when the service
 /// is being created.
 pub struct AttributeSpecifier(pub(crate) iceoryx2::service::attribute::AttributeSpecifier);

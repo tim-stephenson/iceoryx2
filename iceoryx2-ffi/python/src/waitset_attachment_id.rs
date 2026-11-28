@@ -21,7 +21,7 @@ pub(crate) enum WaitSetAttachmentIdType {
 }
 
 #[derive(PartialEq, Eq, Hash)]
-#[pyclass(eq, hash, frozen)]
+#[pyclass(module = "iceoryx2._iceoryx2", eq, hash, frozen)]
 /// Represents an attachment to the `WaitSet`
 pub struct WaitSetAttachmentId(pub(crate) WaitSetAttachmentIdType);
 

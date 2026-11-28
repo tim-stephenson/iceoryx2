@@ -53,7 +53,7 @@ pub(crate) enum PortFactoryRequestResponseType {
     ),
 }
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// The factory for `MessagingPattern.RequestResponse`. It can acquire dynamic and static service
 /// information and create `Client` or `Server` ports.
 pub struct PortFactoryRequestResponse {

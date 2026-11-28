@@ -10,6 +10,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+use crate::payload_access;
+use crate::python_types::{self, PayloadKind, ensure};
 use iceoryx2::service::marker::{CustomHeaderMarker, CustomPayloadMarker};
 use iceoryx2_log::fatal_panic;
 use pyo3::prelude::*;
@@ -43,7 +45,7 @@ pub(crate) enum ActiveRequestType {
     Local(Option<LocalActiveRequest>),
 }
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// The `ActiveRequest` represents the object that contains the payload that the `Client` sends to the
 /// `Server`.
 pub struct ActiveRequest {
@@ -56,36 +58,6 @@ pub struct ActiveRequest {
 
 #[pymethods]
 impl ActiveRequest {
-    #[getter]
-    pub fn __request_payload_type_details(&self) -> Option<Py<PyAny>> {
-        self.request_payload_type_details.clone().value
-    }
-
-    #[getter]
-    pub fn __request_header_type_details(&self) -> Option<Py<PyAny>> {
-        self.request_header_type_details.clone().value
-    }
-
-    #[getter]
-    pub fn __response_payload_type_details(&self) -> Option<Py<PyAny>> {
-        self.response_payload_type_details.clone().value
-    }
-
-    #[getter]
-    pub fn __response_header_type_details(&self) -> Option<Py<PyAny>> {
-        self.response_header_type_details.clone().value
-    }
-
-    #[getter]
-    pub fn __slice_len(&self) -> usize {
-        match &*self.value.lock() {
-            ActiveRequestType::Ipc(Some(v)) => v.payload().len(),
-            ActiveRequestType::Local(Some(v)) => v.payload().len(),
-            _ => fatal_panic!(from "ActiveRequest::__slice_len()",
-                "Accessing a released request."),
-        }
-    }
-
     #[getter]
     /// Returns `True` until the `PendingResponse` goes out of scope on the `Client`'s side
     /// indicating that the `Client` no longer receives the `ResponseMut`.
@@ -176,16 +148,127 @@ impl ActiveRequest {
         }
     }
 
-    /// Loans uninitialized memory for a `ResponseMut` where the user can write its payload to.
-    pub fn __loan_uninit(&self) -> PyResult<ResponseMutUninit> {
-        self.__loan_slice_uninit(1)
+    /// Loans/allocates memory from the underlying data segment.
+    ///
+    /// The user has to initialize the payload before it can be sent. On failure it returns
+    /// `LoanError` describing the failure.
+    pub fn loan_uninit(&self) -> PyResult<ResponseMutUninit> {
+        ensure(
+            self.response_payload_type_details.kind == PayloadKind::FixedSize,
+            "`loan_uninit()` is not available for `Slice` or `Flatbuffer` payloads",
+        )?;
+        self.loan_slice_uninit_unchecked(1)
     }
 
+    /// Loans/allocates memory from the underlying data segment.
+    ///
+    /// The user has to initialize the payload before it can be sent.
+    /// Fails when it is called for data types which are not a slice.
+    /// On failure it returns `LoanError` describing the failure.
+    pub fn loan_slice_uninit(&self, number_of_elements: usize) -> PyResult<ResponseMutUninit> {
+        ensure(
+            self.response_payload_type_details.kind == PayloadKind::Slice,
+            "`loan_slice_uninit()` requires a `Slice` payload",
+        )?;
+        self.loan_slice_uninit_unchecked(number_of_elements)
+    }
+
+    /// Loans/allocates a `ResponseMutUninit` from the underlying data segment of the `Server` with
+    /// an integrated flatbuffer builder.
+    pub fn loan_flatbuffer(&self) -> PyResult<ResponseMutUninit> {
+        ensure(
+            self.response_payload_type_details.kind == PayloadKind::Flatbuffer,
+            "`loan_flatbuffer()` requires a `Flatbuffer` payload",
+        )?;
+        // Loaning a slice of 1 byte is exactly what we need here. The flatbuffer builder is
+        // in python not zero-copy and completely resides on the heap since they do not have
+        // an API to provide a custom allocator.
+        //
+        // When the data production is finished the payload is grown/resized and the
+        // serialized flatbuffer content is copied into it.
+        self.loan_slice_uninit_unchecked(1)
+    }
+
+    /// Sends a copy of the provided value.
+    pub fn send_copy(&self, t: &Bound<'_, PyAny>) -> PyResult<()> {
+        ensure(
+            self.response_payload_type_details.kind != PayloadKind::Flatbuffer,
+            "`send_copy()` is not available for `Flatbuffer` payloads",
+        )?;
+        let uninit = self.loan_slice_uninit_unchecked(1)?;
+        python_types::copy_value(
+            t,
+            self.response_payload_type_details.value.as_ref(),
+            uninit.payload_ptr(),
+        )?;
+        uninit.__assume_init().send()
+    }
+
+    /// Returns the payload of the request.
+    ///
+    /// It is a `Slice` when the payload type is a `Slice`, otherwise a `ctypes.POINTER` to the
+    /// payload type.
+    pub fn payload(slf: &Bound<'_, Self>) -> PyResult<Py<PyAny>> {
+        let this = slf.borrow();
+        payload_access::payload(
+            slf.as_any(),
+            &this.request_payload_type_details,
+            this.payload_ptr(),
+            this.header().number_of_elements(),
+        )
+    }
+
+    /// Returns a `ctypes.POINTER` to the request header.
+    pub fn user_header(slf: &Bound<'_, Self>) -> PyResult<Py<PyAny>> {
+        let this = slf.borrow();
+        payload_access::user_header(
+            slf.as_any(),
+            &this.request_header_type_details,
+            this.user_header_ptr(),
+        )
+    }
+
+    /// Returns the serialized flatbuffer data as bytes.
+    ///
+    /// Only available when the payload type is a `Flatbuffer`.
+    pub fn payload_bytes(slf: &Bound<'_, Self>) -> PyResult<payload_access::ByteSlice> {
+        let this = slf.borrow();
+        let header = this.header();
+        payload_access::payload_bytes(
+            slf.as_any(),
+            &this.request_payload_type_details,
+            this.payload_ptr(),
+            header.number_of_elements(),
+            header.payload_offset(),
+        )
+    }
+
+    /// Returns the root of the flatbuffer.
+    ///
+    /// Only available when the payload type is a `Flatbuffer`.
+    pub fn payload_root(slf: &Bound<'_, Self>) -> PyResult<Py<PyAny>> {
+        let this = slf.borrow();
+        let header = this.header();
+        payload_access::payload_root(
+            slf.as_any(),
+            &this.request_payload_type_details,
+            this.payload_ptr(),
+            header.number_of_elements(),
+            header.payload_offset(),
+        )
+    }
+}
+
+// Rust-only helpers that are not exposed to Python.
+impl ActiveRequest {
     /// Loans/allocates a `ResponseMutUninit` from the underlying data segment of the
     /// `Server`. The user has to initialize the payload before it can be sent.
     ///
     /// On failure it emits `LoanError` describing the failure.
-    pub fn __loan_slice_uninit(&self, slice_len: usize) -> PyResult<ResponseMutUninit> {
+    pub(crate) fn loan_slice_uninit_unchecked(
+        &self,
+        slice_len: usize,
+    ) -> PyResult<ResponseMutUninit> {
         match &*self.value.lock() {
             ActiveRequestType::Ipc(Some(v)) => Ok(ResponseMutUninit {
                 value: Parc::new(ResponseMutUninitType::Ipc(Some(unsafe {
@@ -194,6 +277,7 @@ impl ActiveRequest {
                 }))),
                 response_header_type_details: self.response_header_type_details.clone(),
                 response_payload_type_details: self.response_payload_type_details.clone(),
+                builder: Default::default(),
             }),
             ActiveRequestType::Local(Some(v)) => Ok(ResponseMutUninit {
                 value: Parc::new(ResponseMutUninitType::Local(Some(unsafe {
@@ -202,6 +286,7 @@ impl ActiveRequest {
                 }))),
                 response_header_type_details: self.response_header_type_details.clone(),
                 response_payload_type_details: self.response_payload_type_details.clone(),
+                builder: Default::default(),
             }),
             _ => fatal_panic!(from "ActiveRequest::loan_slice_uninit()",
                     "Accessing a released active request"),

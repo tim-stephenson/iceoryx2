@@ -16,7 +16,7 @@ use pyo3::prelude::*;
 use crate::parc::Parc;
 use crate::port_factory_request_response::PortFactoryRequestResponseType;
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// The dynamic configuration of a `MessagingPattern.RequestResponse` service.
 /// Port counts reflect the current state of the service when accessed.
 /// The view keeps the service open while it is referenced.

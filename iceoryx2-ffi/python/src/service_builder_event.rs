@@ -27,7 +27,7 @@ pub(crate) enum ServiceBuilderEventType {
     Local(iceoryx2::service::builder::event::Builder<crate::LocalService>),
 }
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// Builder to create a new `MessagingPattern.Event` based `Service`
 pub struct ServiceBuilderEvent(pub(crate) ServiceBuilderEventType);
 

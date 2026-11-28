@@ -14,7 +14,7 @@ use pyo3::prelude::*;
 
 use crate::{duration::Duration, event_id::EventId};
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// The static configuration of an `MessagingPattern.Event`
 /// based service. Contains all parameters that do not change during the lifetime of a
 /// `Service`.

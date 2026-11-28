@@ -37,7 +37,7 @@ pub(crate) enum PortFactoryReaderType {
     Local(Parc<LocalPortFactoryReader<'static>>),
 }
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// Factory to create a new `Reader` port/endpoint for `MessagingPattern.Blackboard`
 /// based communication.
 pub struct PortFactoryReader {

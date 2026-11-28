@@ -23,7 +23,7 @@ use crate::{
 };
 
 #[derive(Default)]
-#[pyclass(str = "{0:?}")]
+#[pyclass(module = "iceoryx2._iceoryx2", str = "{0:?}")]
 /// Creates a new `Node`.
 pub struct NodeBuilder(iceoryx2::prelude::NodeBuilder);
 

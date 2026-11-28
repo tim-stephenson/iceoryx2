@@ -30,7 +30,7 @@ pub(crate) enum DeadNodeViewType {
     Local(iceoryx2::node::DeadNodeView<crate::LocalService>),
 }
 
-#[pyclass(skip_from_py_object)]
+#[pyclass(module = "iceoryx2._iceoryx2", skip_from_py_object)]
 #[derive(Clone)]
 /// Contains details of a `Node`.
 pub struct NodeDetails(pub(crate) iceoryx2::node::NodeDetails);
@@ -62,7 +62,7 @@ impl NodeDetails {
     }
 }
 
-#[pyclass(from_py_object)]
+#[pyclass(module = "iceoryx2._iceoryx2", from_py_object)]
 #[derive(Clone)]
 /// Contains all details of a `Node` that is alive.
 pub struct AliveNodeView(pub(crate) AliveNodeViewType);
@@ -89,7 +89,7 @@ impl AliveNodeView {
     }
 }
 
-#[pyclass(from_py_object)]
+#[pyclass(module = "iceoryx2._iceoryx2", from_py_object)]
 #[derive(Clone)]
 /// Contains all details of a `Node` that is dead.
 pub struct DeadNodeView(pub(crate) DeadNodeViewType);
@@ -162,7 +162,7 @@ impl DeadNodeView {
     }
 }
 
-#[pyclass(from_py_object)]
+#[pyclass(module = "iceoryx2._iceoryx2", from_py_object)]
 #[derive(Clone)]
 /// Describes the state of a `Node`.
 pub enum NodeState {

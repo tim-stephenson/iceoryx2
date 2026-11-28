@@ -32,7 +32,7 @@ pub(crate) enum WaitSetType {
     Local(Option<iceoryx2::waitset::WaitSet<crate::LocalService>>),
 }
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// The `WaitSet` implements a reactor pattern and allows to wait on multiple events in one
 /// single call `WaitSet.wait_and_process` until a interrupt or termination signal was received.
 ///

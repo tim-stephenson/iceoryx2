@@ -10,6 +10,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+use crate::python_types::{self, PayloadKind};
 use std::alloc::Layout;
 use std::ptr::copy_nonoverlapping;
 
@@ -46,13 +47,13 @@ pub(crate) enum ServiceBuilderBlackboardOpenerType {
 
 // `ServiceBuilderBlackboardCreatorType` is Send when `BuilderInternals::value_writer` and
 // `BuilderInternals::internal_value_cleanup_callback` are Send. They are if the captured variables
-// can be Send. To achieve this, the memory the value pointer argument of `__add()` points to is
+// can be Send. To achieve this, the memory the value pointer argument of `add()` points to is
 // copied to `value_buffer` on the heap and therefore lives long enough, i.e. until
 // `Creator::create()` returns.
 unsafe impl Send for ServiceBuilderBlackboardCreatorType {}
 unsafe impl Send for ServiceBuilderBlackboardOpenerType {}
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// Builder to create a new `MessagingPattern.Blackboard` based `Service`
 pub struct ServiceBuilderBlackboardCreator {
     pub(crate) value: Parc<ServiceBuilderBlackboardCreatorType>,
@@ -80,22 +81,10 @@ impl ServiceBuilderBlackboardCreator {
             key_type_storage: self.key_type_storage.clone(),
         }
     }
-}
-
-#[pymethods]
-impl ServiceBuilderBlackboardCreator {
-    #[getter]
-    pub fn __key_type_details(&self) -> Option<Py<PyAny>> {
-        self.key_type_storage.clone().value
-    }
-
-    pub fn __set_key_type(&mut self, value: Py<PyAny>) {
-        self.key_type_storage.value = Some(value)
-    }
 
     /// Defines the key type. To be able to connect to a `Service`, the `TypeDetail` must be
     /// identical in all participants since the communication is always strongly typed.
-    pub fn __set_key_type_details(&mut self, value: &TypeDetail) -> Self {
+    pub(crate) fn set_key_type_details(&mut self, value: &TypeDetail) -> Self {
         match &mut *self.value.lock() {
             ServiceBuilderBlackboardCreatorType::Ipc(v) => {
                 let this = v.take().unwrap();
@@ -112,7 +101,7 @@ impl ServiceBuilderBlackboardCreator {
 
     /// Defines the key eq comparison function needed to store and retrieve keys in the
     /// blackboard.
-    pub fn __set_key_eq_cmp_func(&mut self, key_eq_func: Py<PyAny>) -> Self {
+    pub(crate) fn set_key_eq_cmp_func(&mut self, key_eq_func: Py<PyAny>) -> Self {
         match &mut *self.value.lock() {
             ServiceBuilderBlackboardCreatorType::Ipc(v) => {
                 let this = v.take().unwrap();
@@ -151,6 +140,17 @@ impl ServiceBuilderBlackboardCreator {
         }
     }
 
+    /// Defines the key type, a ctypes type that can be compared with `==`.
+    pub(crate) fn with_key_type(mut self, key: &Bound<'_, PyAny>) -> PyResult<Self> {
+        self.key_type_storage =
+            TypeStorage::with_kind(key.clone().unbind(), PayloadKind::FixedSize);
+        let mut this = self.set_key_type_details(&python_types::fixed_size_type_detail(key)?);
+        Ok(this.set_key_eq_cmp_func(python_types::key_eq_cmp_func(key)?))
+    }
+}
+
+#[pymethods]
+impl ServiceBuilderBlackboardCreator {
     /// Defines how many `Reader` ports shall be supported at most.
     pub fn max_readers(&mut self, value: usize) -> Self {
         match &mut *self.value.lock() {
@@ -183,8 +183,12 @@ impl ServiceBuilderBlackboardCreator {
         }
     }
 
-    /// Adds key-value pairs to the blackboard.
-    pub fn __add(&mut self, key: usize, value: usize, value_details: &TypeDetail) -> Self {
+    /// Adds a key-value pair to the blackboard.
+    pub fn add(&mut self, key: &Bound<'_, PyAny>, value: &Bound<'_, PyAny>) -> PyResult<Self> {
+        python_types::ensure_layout(key, self.key_type_storage.value.as_ref())?;
+        let value_details = python_types::fixed_size_type_detail(value.get_type().as_any())?;
+        let key = python_types::addressof(key)?;
+        let value = python_types::addressof(value)?;
         let value_layout = unsafe {
             Layout::from_size_align_unchecked(value_details.0.size(), value_details.0.alignment())
         };
@@ -194,7 +198,7 @@ impl ServiceBuilderBlackboardCreator {
         }
 
         unsafe { copy_nonoverlapping(value as *const u8, value_buffer, value_details.0.size()) };
-        match &mut *self.value.lock() {
+        Ok(match &mut *self.value.lock() {
             ServiceBuilderBlackboardCreatorType::Ipc(v) => {
                 let this = v.take().unwrap();
                 let this = unsafe {
@@ -223,7 +227,7 @@ impl ServiceBuilderBlackboardCreator {
                 };
                 self.clone_local(this)
             }
-        }
+        })
     }
 
     /// Creates a new `Service`.
@@ -282,7 +286,7 @@ impl ServiceBuilderBlackboardCreator {
     }
 }
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// Builder to open a new `MessagingPattern.Blackboard` based `Service`
 pub struct ServiceBuilderBlackboardOpener {
     pub(crate) value: Parc<ServiceBuilderBlackboardOpenerType>,
@@ -310,22 +314,10 @@ impl ServiceBuilderBlackboardOpener {
             key_type_details: self.key_type_details.clone(),
         }
     }
-}
-
-#[pymethods]
-impl ServiceBuilderBlackboardOpener {
-    #[getter]
-    pub fn __key_type_details(&self) -> Option<Py<PyAny>> {
-        self.key_type_details.clone().value
-    }
-
-    pub fn __set_key_type(&mut self, value: Py<PyAny>) {
-        self.key_type_details.value = Some(value)
-    }
 
     /// Defines the key type. To be able to connect to a `Service`, the `TypeDetail` must be
     /// identical in all participants since the communication is always strongly typed.
-    pub fn __set_key_type_details(&mut self, value: &TypeDetail) -> Self {
+    pub(crate) fn set_key_type_details(&mut self, value: &TypeDetail) -> Self {
         match &mut *self.value.lock() {
             ServiceBuilderBlackboardOpenerType::Ipc(v) => {
                 let this = v.take().unwrap();
@@ -342,7 +334,7 @@ impl ServiceBuilderBlackboardOpener {
 
     /// Defines the key eq comparison function needed to store and retrieve keys in the
     /// blackboard.
-    pub fn __set_key_eq_cmp_func(&mut self, key_eq_func: Py<PyAny>) -> Self {
+    pub(crate) fn set_key_eq_cmp_func(&mut self, key_eq_func: Py<PyAny>) -> Self {
         match &mut *self.value.lock() {
             ServiceBuilderBlackboardOpenerType::Ipc(v) => {
                 let this = v.take().unwrap();
@@ -381,6 +373,17 @@ impl ServiceBuilderBlackboardOpener {
         }
     }
 
+    /// Defines the key type, a ctypes type that can be compared with `==`.
+    pub(crate) fn with_key_type(mut self, key: &Bound<'_, PyAny>) -> PyResult<Self> {
+        self.key_type_details =
+            TypeStorage::with_kind(key.clone().unbind(), PayloadKind::FixedSize);
+        let mut this = self.set_key_type_details(&python_types::fixed_size_type_detail(key)?);
+        Ok(this.set_key_eq_cmp_func(python_types::key_eq_cmp_func(key)?))
+    }
+}
+
+#[pymethods]
+impl ServiceBuilderBlackboardOpener {
     /// Defines how many `Reader` ports must be at least supported.
     pub fn max_readers(&mut self, value: usize) -> Self {
         match &mut *self.value.lock() {

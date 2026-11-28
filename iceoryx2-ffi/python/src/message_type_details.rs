@@ -14,7 +14,7 @@ use pyo3::prelude::*;
 
 use crate::type_detail::TypeDetail;
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// Contains all type information to the header and payload type.
 pub struct MessageTypeDetails(
     pub iceoryx2::service::static_config::message_type_details::MessageTypeDetails,

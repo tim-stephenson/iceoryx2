@@ -10,6 +10,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+use crate::payload_access;
 use pyo3::prelude::*;
 
 use crate::event_id::EventId;
@@ -22,7 +23,7 @@ pub(crate) enum EntryHandleType {
     Local(iceoryx2::port::reader::__InternalEntryHandle<crate::LocalService>),
 }
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 pub struct EntryHandle {
     pub(crate) value: Parc<EntryHandleType>,
     pub(crate) value_type_details: TypeDetail,
@@ -30,18 +31,13 @@ pub struct EntryHandle {
     pub(crate) value_ptr: Parc<InternalValueStorage>,
 }
 
-#[pymethods]
+// Rust-only helpers that are not exposed to Python.
 impl EntryHandle {
-    #[getter]
-    pub fn __value_type(&self) -> Option<Py<PyAny>> {
-        self.value_type_storage.clone().value
-    }
-
-    pub fn __set_value_type(&mut self, value: Py<PyAny>) {
+    pub(crate) fn set_value_type(&mut self, value: Py<PyAny>) {
         self.value_type_storage.value = Some(value)
     }
 
-    pub fn __set_value_ptr(&mut self) {
+    pub(crate) fn set_value_ptr(&mut self) {
         let value_size = self.value_type_details.0.size();
         let value_alignment = self.value_type_details.0.alignment();
         let layout =
@@ -90,12 +86,17 @@ impl EntryHandle {
             }
         }
     }
+}
 
-    pub fn __is_up_to_date(&self, generation_counter: u64) -> bool {
-        match &*self.value.lock() {
+#[pymethods]
+impl EntryHandle {
+    /// Checks if ``value`` is up-to-date.
+    pub fn is_up_to_date(&self, value: &Bound<'_, PyAny>) -> PyResult<bool> {
+        let generation_counter: u64 = value.getattr("_generation_counter")?.extract()?;
+        Ok(match &*self.value.lock() {
             EntryHandleType::Ipc(v) => v.is_up_to_date(generation_counter),
             EntryHandleType::Local(v) => v.is_up_to_date(generation_counter),
-        }
+        })
     }
 
     /// Returns an ID corresponding to the entry which can be used in an event based communication
@@ -106,6 +107,19 @@ impl EntryHandle {
             EntryHandleType::Ipc(v) => EventId::new(v.entry_id().as_value()),
             EntryHandleType::Local(v) => EventId::new(v.entry_id().as_value()),
         }
+    }
+
+    /// Returns a copy of the value as bytes wrapped in a `BlackboardValue`.
+    ///
+    /// Use decode_as() to reinterpret the raw bytes as a ctypes type.
+    pub fn get(&self, py: Python<'_>) -> PyResult<payload_access::BlackboardValue> {
+        let (value_ptr, generation_counter) = self.__get();
+        payload_access::blackboard_value(
+            py,
+            value_ptr,
+            self.value_type_storage.value.as_ref(),
+            generation_counter,
+        )
     }
 }
 

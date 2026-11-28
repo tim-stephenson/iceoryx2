@@ -10,6 +10,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+use crate::payload_access;
+use crate::python_types::{PayloadKind, ensure};
 use iceoryx2::service::marker::{CustomHeaderMarker, CustomPayloadMarker};
 use iceoryx2_log::fatal_panic;
 use pyo3::prelude::*;
@@ -34,7 +36,7 @@ pub(crate) enum ResponseMutType {
     Local(Option<LocalResponseMut>),
 }
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 pub struct ResponseMut {
     pub(crate) value: Parc<ResponseMutType>,
     pub(crate) response_payload_type_details: TypeStorage,
@@ -43,33 +45,23 @@ pub struct ResponseMut {
 
 #[pymethods]
 impl ResponseMut {
-    #[getter]
-    pub fn __response_payload_type_details(&self) -> Option<Py<PyAny>> {
-        self.response_payload_type_details.clone().value
-    }
-
-    #[getter]
-    pub fn __response_header_type_details(&self) -> Option<Py<PyAny>> {
-        self.response_header_type_details.clone().value
-    }
-
-    #[getter]
-    pub fn __slice_len(&self) -> usize {
-        match &*self.value.lock() {
-            ResponseMutType::Ipc(Some(v)) => v.payload().len(),
-            ResponseMutType::Local(Some(v)) => v.payload().len(),
-            _ => fatal_panic!(from "RequestMut::__slice_len()",
-                "Accessing a released response mut."),
-        }
-    }
-
-    pub fn __truncate(&self, number_of_elements: usize) {
+    /// Shortens the payload to its first ``number_of_elements`` elements, so that only those are
+    /// sent.
+    ///
+    /// It has no effect when ``number_of_elements`` is not smaller than the current number of
+    /// elements. Fails when it is called for data types which are not a slice.
+    pub fn truncate(&self, number_of_elements: usize) -> PyResult<()> {
+        ensure(
+            self.response_payload_type_details.kind == PayloadKind::Slice,
+            "`truncate()` requires a `Slice` payload",
+        )?;
         match &mut *self.value.lock() {
             ResponseMutType::Ipc(Some(v)) => v.truncate(number_of_elements),
             ResponseMutType::Local(Some(v)) => v.truncate(number_of_elements),
             _ => fatal_panic!(from "ResponseMut::__truncate()",
                 "Accessing a released response."),
         }
+        Ok(())
     }
 
     #[getter]
@@ -142,5 +134,59 @@ impl ResponseMut {
                     .map_err(|e| SendError::new_err(format!("{e:?}")))?)
             }
         }
+    }
+
+    /// Returns the payload of the response.
+    ///
+    /// It is a `Slice` when the payload type is a `Slice`, otherwise a `ctypes.POINTER` to the
+    /// payload type.
+    pub fn payload(slf: &Bound<'_, Self>) -> PyResult<Py<PyAny>> {
+        let this = slf.borrow();
+        payload_access::payload(
+            slf.as_any(),
+            &this.response_payload_type_details,
+            this.payload_ptr(),
+            this.header().number_of_elements(),
+        )
+    }
+
+    /// Returns a `ctypes.POINTER` to the response header.
+    pub fn user_header(slf: &Bound<'_, Self>) -> PyResult<Py<PyAny>> {
+        let this = slf.borrow();
+        payload_access::user_header(
+            slf.as_any(),
+            &this.response_header_type_details,
+            this.user_header_ptr(),
+        )
+    }
+
+    /// Returns the serialized flatbuffer data as bytes.
+    ///
+    /// Only available when the payload type is a `Flatbuffer`.
+    pub fn payload_bytes(slf: &Bound<'_, Self>) -> PyResult<payload_access::ByteSlice> {
+        let this = slf.borrow();
+        let header = this.header();
+        payload_access::payload_bytes(
+            slf.as_any(),
+            &this.response_payload_type_details,
+            this.payload_ptr(),
+            header.number_of_elements(),
+            header.payload_offset(),
+        )
+    }
+
+    /// Returns the root of the flatbuffer.
+    ///
+    /// Only available when the payload type is a `Flatbuffer`.
+    pub fn payload_root(slf: &Bound<'_, Self>) -> PyResult<Py<PyAny>> {
+        let this = slf.borrow();
+        let header = this.header();
+        payload_access::payload_root(
+            slf.as_any(),
+            &this.response_payload_type_details,
+            this.payload_ptr(),
+            header.number_of_elements(),
+            header.payload_offset(),
+        )
     }
 }

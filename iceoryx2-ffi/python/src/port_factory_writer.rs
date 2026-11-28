@@ -37,7 +37,7 @@ pub(crate) enum PortFactoryWriterType {
     Local(Parc<LocalPortFactoryWriter<'static>>),
 }
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// Factory to create a new `Writer` port/endpoint for `MessagingPattern.Blackboard`
 /// based communication.
 pub struct PortFactoryWriter {

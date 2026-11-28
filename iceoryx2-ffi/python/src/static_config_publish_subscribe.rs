@@ -14,7 +14,7 @@ use pyo3::prelude::*;
 
 use crate::message_type_details::MessageTypeDetails;
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// The static configuration of an `MessagingPattern.PublishSubscribe` based `Service`. Contains
 /// all parameters that do not change during the lifetime of a `Service`.
 pub struct StaticConfigPublishSubscribe(

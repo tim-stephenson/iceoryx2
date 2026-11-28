@@ -48,7 +48,7 @@ pub(crate) enum PortFactoryPublishSubscribeType {
     ),
 }
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// The factory for `MessagingPattern.PublishSubscribe`. It can acquire dynamic and static service
 /// information and create `Publisher` or `Subscriber` ports.
 pub struct PortFactoryPublishSubscribe {

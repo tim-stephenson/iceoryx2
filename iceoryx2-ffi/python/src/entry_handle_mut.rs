@@ -10,6 +10,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+use crate::python_types;
 use iceoryx2_log::fatal_panic;
 use pyo3::prelude::*;
 
@@ -24,25 +25,20 @@ pub(crate) enum EntryHandleMutType {
     Local(Option<iceoryx2::port::writer::__InternalEntryHandleMut<crate::LocalService>>),
 }
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 pub struct EntryHandleMut {
     pub(crate) value: Parc<EntryHandleMutType>,
     pub(crate) value_type_storage: TypeStorage,
     pub(crate) value_type_details: TypeDetail,
 }
 
-#[pymethods]
+// Rust-only helpers that are not exposed to Python.
 impl EntryHandleMut {
-    #[getter]
-    pub fn __value_type(&self) -> Option<Py<PyAny>> {
-        self.value_type_storage.clone().value
-    }
-
-    pub fn __set_value_type(&mut self, value: Py<PyAny>) {
+    pub(crate) fn set_value_type(&mut self, value: Py<PyAny>) {
         self.value_type_storage.value = Some(value)
     }
 
-    pub fn __get_data_ptr(&self, value_size: usize, value_alignment: usize) -> usize {
+    pub(crate) fn get_data_ptr(&self, value_size: usize, value_alignment: usize) -> usize {
         unsafe {
             match &*self.value.lock() {
                 EntryHandleMutType::Ipc(Some(v)) => {
@@ -58,7 +54,7 @@ impl EntryHandleMut {
         }
     }
 
-    pub fn __update_data_ptr(&self) {
+    pub(crate) fn update_data_ptr(&self) {
         unsafe {
             match &*self.value.lock() {
                 EntryHandleMutType::Ipc(Some(v)) => {
@@ -73,7 +69,10 @@ impl EntryHandleMut {
             }
         };
     }
+}
 
+#[pymethods]
+impl EntryHandleMut {
     /// Consumes the `EntryHandleMut` and loans an uninitialized entry value that can be used to
     /// update without copy.
     pub fn loan_uninit(&mut self) -> EntryValueUninit {
@@ -130,5 +129,14 @@ impl EntryHandleMut {
                 v.take();
             }
         }
+    }
+
+    /// Updates the value by copying the passed value into it.
+    pub fn update_with_copy(&self, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let size = python_types::ensure_layout(value, self.value_type_storage.value.as_ref())?;
+        let data_cell = self.get_data_ptr(size, python_types::alignment(value)?);
+        python_types::copy_bytes(value, data_cell, size)?;
+        self.update_data_ptr();
+        Ok(())
     }
 }

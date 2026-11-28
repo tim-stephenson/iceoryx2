@@ -15,7 +15,7 @@ use pyo3::prelude::*;
 
 use crate::{unique_node_id::UniqueNodeId, unique_publisher_id::UniquePublisherId};
 
-#[pyclass(eq)]
+#[pyclass(module = "iceoryx2._iceoryx2", eq)]
 #[derive(PartialEq, Eq)]
 /// Sample header used by `MessagingPattern.PublishSubscribe`
 pub struct HeaderPublishSubscribe(pub(crate) iceoryx2::service::header::publish_subscribe::Header);

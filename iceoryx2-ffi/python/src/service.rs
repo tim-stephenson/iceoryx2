@@ -21,7 +21,7 @@ use crate::{
     service_type::ServiceType,
 };
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// Builder to create or open a `Service`
 pub struct Service(());
 

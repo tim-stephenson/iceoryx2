@@ -24,7 +24,7 @@ pub(crate) enum WaitSetBuilderType {
     Local(iceoryx2::prelude::WaitSetBuilder<crate::LocalService>),
 }
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// Creates a new `WaitSet`.
 pub struct WaitSetBuilder(pub(crate) Parc<WaitSetBuilderType>);
 

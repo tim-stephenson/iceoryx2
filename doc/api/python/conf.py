@@ -10,6 +10,11 @@
 #
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 
+from pathlib import Path
+
+import iceoryx2
+import sphinx.util.logging
+
 # -- Project information -----------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
 
@@ -22,9 +27,14 @@ author = 'Contributors of eclipse-iceoryx'
 extensions = [
     'sphinx.ext.autodoc',
     'sphinx.ext.napoleon',
+    'sphinx_autodoc_typehints',
     'sphinx.ext.viewcode',
     'sphinx.ext.intersphinx',
 ]
+
+# the docstrings of the Rust methods do not list their parameters, so their types
+# are only shown when every parameter is documented
+always_document_param_types = True
 
 # a name in single backticks is a link to the python object of that name
 default_role = 'py:obj'
@@ -39,6 +49,8 @@ nitpick_ignore_regex = [
     (r'py:(class|obj)', r'iceoryx2\.\w+\.(K|V|T|ReqT|ResT)'),
     # flatbuffers does not publish an inventory to link against
     (r'py:class', r'flatbuffers\.builder\.Builder'),
+    # the bound of the payload type of a Slice names the undocumented base of the ctypes
+    (r'py:class', r'_ctypes\._SimpleCData'),
 ]
 
 # the navigation lists members without their class prefix
@@ -211,5 +223,36 @@ def resolve_in_package(app, env, node, contnode):
     )
 
 
+# -- Types of the Rust methods -----------------------------------------------
+
+# The methods implemented in Rust have no type annotations. sphinx-autodoc-typehints
+# takes their types from the stub next to the extension module, which the
+# build-bindings task generates.
+
+STUB = Path(iceoryx2._iceoryx2.__file__).with_name('_iceoryx2.pyi')
+
+
+def name_modules_of_static_methods(module):
+    """Sets the module of the static methods, which PyO3 leaves unset.
+
+    sphinx-autodoc-typehints finds the stub of a function through its module, so the
+    static methods would otherwise be shown without types.
+    """
+    for cls in vars(module).values():
+        if not isinstance(cls, type) or cls.__module__ != module.__name__:
+            continue
+        for member in vars(cls).values():
+            if isinstance(member, staticmethod) and member.__func__.__module__ is None:
+                member.__func__.__module__ = module.__name__
+
+
 def setup(app):
+    for module in (iceoryx2._iceoryx2, iceoryx2.config):
+        name_modules_of_static_methods(module)
+
+    if not STUB.is_file():
+        sphinx.util.logging.getLogger(__name__).warning(
+            'no type stub %s, the Rust methods are shown without types; '
+            'run the build-bindings task to generate it', STUB
+        )
     app.connect('missing-reference', resolve_in_package)

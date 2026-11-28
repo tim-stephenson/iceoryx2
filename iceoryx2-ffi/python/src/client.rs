@@ -10,6 +10,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+use crate::pending_response::PendingResponse;
+use crate::python_types::{self, PayloadKind, ensure};
 use iceoryx2::service::marker::{CustomHeaderMarker, CustomPayloadMarker};
 use iceoryx2_log::fatal_panic;
 use pyo3::prelude::*;
@@ -44,7 +46,7 @@ pub(crate) enum ClientType {
     Local(Option<LocalClient>),
 }
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// Represents the receiving endpoint of an event based communication.
 pub struct Client {
     pub(crate) value: Parc<ClientType>,
@@ -56,26 +58,6 @@ pub struct Client {
 
 #[pymethods]
 impl Client {
-    #[getter]
-    pub fn __request_payload_type_details(&self) -> Option<Py<PyAny>> {
-        self.request_payload_type_details.clone().value
-    }
-
-    #[getter]
-    pub fn __request_header_type_details(&self) -> Option<Py<PyAny>> {
-        self.request_header_type_details.clone().value
-    }
-
-    #[getter]
-    pub fn __response_payload_type_details(&self) -> Option<Py<PyAny>> {
-        self.response_payload_type_details.clone().value
-    }
-
-    #[getter]
-    pub fn __response_header_type_details(&self) -> Option<Py<PyAny>> {
-        self.response_header_type_details.clone().value
-    }
-
     #[getter]
     /// Returns the `UniqueClientId` of the `Client`
     pub fn id(&self) -> UniqueClientId {
@@ -125,45 +107,6 @@ impl Client {
         }
     }
 
-    /// Acquires an `RequestMutUninit` to store payload. This API shall be used
-    /// by default to avoid unnecessary copies.
-    pub fn __loan_uninit(&self) -> PyResult<RequestMutUninit> {
-        self.__loan_slice_uninit(1)
-    }
-
-    /// Loans/allocates a `RequestMutUninit` from the underlying data segment of the `Client`.
-    /// The user has to initialize the payload before it can be sent.
-    ///
-    /// On failure it emits a `LoanError` describing the failure.
-    pub fn __loan_slice_uninit(&self, slice_len: usize) -> PyResult<RequestMutUninit> {
-        match &*self.value.lock() {
-            ClientType::Ipc(Some(v)) => Ok(RequestMutUninit {
-                value: Parc::new(RequestMutUninitType::Ipc(Some(unsafe {
-                    v.loan_custom_payload(slice_len)
-                        .map_err(|e| LoanError::new_err(format!("{e:?}")))?
-                }))),
-                request_payload_type_details: self.request_payload_type_details.clone(),
-                response_payload_type_details: self.response_payload_type_details.clone(),
-                request_header_type_details: self.request_header_type_details.clone(),
-                response_header_type_details: self.response_header_type_details.clone(),
-            }),
-            ClientType::Local(Some(v)) => Ok(RequestMutUninit {
-                value: Parc::new(RequestMutUninitType::Local(Some(unsafe {
-                    v.loan_custom_payload(slice_len)
-                        .map_err(|e| LoanError::new_err(format!("{e:?}")))?
-                }))),
-                request_payload_type_details: self.request_payload_type_details.clone(),
-                response_payload_type_details: self.response_payload_type_details.clone(),
-                request_header_type_details: self.request_header_type_details.clone(),
-                response_header_type_details: self.response_header_type_details.clone(),
-            }),
-            _ => {
-                fatal_panic!(from "Client::loan_slice_uninit()",
-                    "Accessing a released client.")
-            }
-        }
-    }
-
     /// Returns the maximum initial slice length configured for this `Client`.
     pub fn initial_max_slice_len(&self) -> usize {
         match &*self.value.lock() {
@@ -183,6 +126,103 @@ impl Client {
             ClientType::Ipc(Some(v)) => v.max_active_requests(),
             ClientType::Local(Some(v)) => v.max_active_requests(),
             _ => fatal_panic!(from "Client::max_active_requests()", "Accessing a released client."),
+        }
+    }
+
+    /// Loans/allocates memory from the underlying data segment.
+    ///
+    /// The user has to initialize the payload before it can be sent. On failure it returns
+    /// `LoanError` describing the failure.
+    pub fn loan_uninit(&self) -> PyResult<RequestMutUninit> {
+        ensure(
+            self.request_payload_type_details.kind == PayloadKind::FixedSize,
+            "`loan_uninit()` is not available for `Slice` or `Flatbuffer` payloads",
+        )?;
+        self.loan_slice_uninit_unchecked(1)
+    }
+
+    /// Loans/allocates memory from the underlying data segment.
+    ///
+    /// The user has to initialize the payload before it can be sent.
+    /// Fails when it is called for data types which are not a slice.
+    /// On failure it returns `LoanError` describing the failure.
+    pub fn loan_slice_uninit(&self, number_of_elements: usize) -> PyResult<RequestMutUninit> {
+        ensure(
+            self.request_payload_type_details.kind == PayloadKind::Slice,
+            "`loan_slice_uninit()` requires a `Slice` payload",
+        )?;
+        self.loan_slice_uninit_unchecked(number_of_elements)
+    }
+
+    /// Loans/allocates a `RequestMutUninit` from the underlying data segment of the `Client` with
+    /// an integrated flatbuffer builder.
+    pub fn loan_flatbuffer(&self) -> PyResult<RequestMutUninit> {
+        ensure(
+            self.request_payload_type_details.kind == PayloadKind::Flatbuffer,
+            "`loan_flatbuffer()` requires a `Flatbuffer` payload",
+        )?;
+        // Loaning a slice of 1 byte is exactly what we need here. The flatbuffer builder is
+        // in python not zero-copy and completely resides on the heap since they do not have
+        // an API to provide a custom allocator.
+        //
+        // When the data production is finished the payload is grown/resized and the
+        // serialized flatbuffer content is copied into it.
+        self.loan_slice_uninit_unchecked(1)
+    }
+
+    /// Sends a copy of the provided value.
+    pub fn send_copy(&self, t: &Bound<'_, PyAny>) -> PyResult<PendingResponse> {
+        ensure(
+            self.request_payload_type_details.kind != PayloadKind::Flatbuffer,
+            "`send_copy()` is not available for `Flatbuffer` payloads",
+        )?;
+        let uninit = self.loan_slice_uninit_unchecked(1)?;
+        python_types::copy_value(
+            t,
+            self.request_payload_type_details.value.as_ref(),
+            uninit.payload_ptr(),
+        )?;
+        uninit.__assume_init().send()
+    }
+}
+
+// Rust-only helpers that are not exposed to Python.
+impl Client {
+    /// Loans/allocates a `RequestMutUninit` from the underlying data segment of the `Client`.
+    /// The user has to initialize the payload before it can be sent.
+    ///
+    /// On failure it emits a `LoanError` describing the failure.
+    pub(crate) fn loan_slice_uninit_unchecked(
+        &self,
+        slice_len: usize,
+    ) -> PyResult<RequestMutUninit> {
+        match &*self.value.lock() {
+            ClientType::Ipc(Some(v)) => Ok(RequestMutUninit {
+                value: Parc::new(RequestMutUninitType::Ipc(Some(unsafe {
+                    v.loan_custom_payload(slice_len)
+                        .map_err(|e| LoanError::new_err(format!("{e:?}")))?
+                }))),
+                request_payload_type_details: self.request_payload_type_details.clone(),
+                response_payload_type_details: self.response_payload_type_details.clone(),
+                request_header_type_details: self.request_header_type_details.clone(),
+                response_header_type_details: self.response_header_type_details.clone(),
+                builder: Default::default(),
+            }),
+            ClientType::Local(Some(v)) => Ok(RequestMutUninit {
+                value: Parc::new(RequestMutUninitType::Local(Some(unsafe {
+                    v.loan_custom_payload(slice_len)
+                        .map_err(|e| LoanError::new_err(format!("{e:?}")))?
+                }))),
+                request_payload_type_details: self.request_payload_type_details.clone(),
+                response_payload_type_details: self.response_payload_type_details.clone(),
+                request_header_type_details: self.request_header_type_details.clone(),
+                response_header_type_details: self.response_header_type_details.clone(),
+                builder: Default::default(),
+            }),
+            _ => {
+                fatal_panic!(from "Client::loan_slice_uninit()",
+                    "Accessing a released client.")
+            }
         }
     }
 }

@@ -14,7 +14,7 @@ use pyo3::prelude::*;
 
 use crate::type_detail::TypeDetail;
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// The static configuration of an `MessagingPattern.Blackboard` based `Service`. Contains
 /// all parameters that do not change during the lifetime of a `Service`.
 pub struct StaticConfigBlackboard(

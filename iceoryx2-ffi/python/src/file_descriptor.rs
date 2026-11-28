@@ -15,7 +15,7 @@ use std::sync::Arc;
 use pyo3::prelude::*;
 
 #[derive(Debug)]
-#[pyclass(str = "{0:?}")]
+#[pyclass(module = "iceoryx2._iceoryx2", str = "{0:?}")]
 /// Represents a FileDescriptor in a POSIX system. Contains always a value greater or equal zero,
 /// a valid file descriptor. It takes the ownership of the provided file descriptor and calls
 /// ``posix::close`` on destruction.

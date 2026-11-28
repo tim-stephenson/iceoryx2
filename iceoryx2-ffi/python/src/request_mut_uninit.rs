@@ -10,6 +10,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+use crate::payload_access;
+use crate::python_types::{self, PayloadKind, ensure};
 use core::mem::MaybeUninit;
 
 use iceoryx2::service::marker::{CustomHeaderMarker, CustomPayloadMarker};
@@ -44,7 +46,7 @@ pub(crate) enum RequestMutUninitType {
     Local(Option<LocalRequestMutUninit>),
 }
 
-#[pyclass]
+#[pyclass(module = "iceoryx2._iceoryx2")]
 /// A version of the `RequestMut` where the payload is not initialized which allows
 /// true zero copy usage. To send a `RequestMutUninit` it must be first initialized
 /// and converted into `RequestMut` with `RequestMutUninit.assume_init`.
@@ -54,41 +56,12 @@ pub struct RequestMutUninit {
     pub(crate) response_payload_type_details: TypeStorage,
     pub(crate) request_header_type_details: TypeStorage,
     pub(crate) response_header_type_details: TypeStorage,
+    pub(crate) builder: payload_access::FlatbufferBuilderCell,
 }
 
-#[pymethods]
+// Rust-only helpers that are not exposed to Python.
 impl RequestMutUninit {
-    #[getter]
-    pub fn __request_payload_type_details(&self) -> Option<Py<PyAny>> {
-        self.request_payload_type_details.clone().value
-    }
-
-    #[getter]
-    pub fn __request_header_type_details(&self) -> Option<Py<PyAny>> {
-        self.request_header_type_details.clone().value
-    }
-
-    #[getter]
-    pub fn __response_payload_type_details(&self) -> Option<Py<PyAny>> {
-        self.response_payload_type_details.clone().value
-    }
-
-    #[getter]
-    pub fn __response_header_type_details(&self) -> Option<Py<PyAny>> {
-        self.response_header_type_details.clone().value
-    }
-
-    #[getter]
-    pub fn __slice_len(&self) -> usize {
-        match &*self.value.lock() {
-            RequestMutUninitType::Ipc(Some(v)) => v.payload().len(),
-            RequestMutUninitType::Local(Some(v)) => v.payload().len(),
-            _ => fatal_panic!(from "RequestMutUninit::__slice_len()",
-                "Accessing a released request."),
-        }
-    }
-
-    pub fn __truncate(&self, number_of_elements: usize) {
+    pub(crate) fn truncate_unchecked(&self, number_of_elements: usize) {
         match &mut *self.value.lock() {
             RequestMutUninitType::Ipc(Some(v)) => v.truncate(number_of_elements),
             RequestMutUninitType::Local(Some(v)) => v.truncate(number_of_elements),
@@ -97,7 +70,6 @@ impl RequestMutUninit {
         }
     }
 
-    #[getter]
     pub fn __available_payload_memory(&self) -> usize {
         match &*self.value.lock() {
             RequestMutUninitType::Ipc(Some(v)) => v.__internal_available_payload_memory(),
@@ -201,7 +173,10 @@ impl RequestMutUninit {
             }
         }
     }
+}
 
+#[pymethods]
+impl RequestMutUninit {
     #[getter]
     /// Returns the iceoryx2 internal `RequestHeader`
     pub fn header(&self) -> RequestHeader {
@@ -253,5 +228,88 @@ impl RequestMutUninit {
                 v.take();
             }
         }
+    }
+
+    /// Writes the provided value into the request and returns the initialized `RequestMut`.
+    pub fn write_payload(&self, t: &Bound<'_, PyAny>) -> PyResult<RequestMut> {
+        ensure(
+            self.request_payload_type_details.kind != PayloadKind::Flatbuffer,
+            "`write_payload()` is not available for `Flatbuffer` payloads",
+        )?;
+        python_types::copy_value(
+            t,
+            self.request_payload_type_details.value.as_ref(),
+            self.payload_ptr(),
+        )?;
+        Ok(self.__assume_init())
+    }
+
+    /// Shortens the payload to its first ``number_of_elements`` elements, so that only those are
+    /// sent.
+    ///
+    /// It has no effect when ``number_of_elements`` is not smaller than the current number of
+    /// elements. Fails when it is called for data types which are not a slice.
+    pub fn truncate(&self, number_of_elements: usize) -> PyResult<()> {
+        ensure(
+            self.request_payload_type_details.kind == PayloadKind::Slice,
+            "`truncate()` requires a `Slice` payload",
+        )?;
+        self.truncate_unchecked(number_of_elements);
+        Ok(())
+    }
+
+    /// Returns the payload of the request.
+    ///
+    /// It is a `Slice` when the payload type is a `Slice`, otherwise a `ctypes.POINTER` to the
+    /// payload type.
+    pub fn payload(slf: &Bound<'_, Self>) -> PyResult<Py<PyAny>> {
+        let this = slf.borrow();
+        payload_access::payload(
+            slf.as_any(),
+            &this.request_payload_type_details,
+            this.payload_ptr(),
+            this.header().number_of_elements(),
+        )
+    }
+
+    /// Returns a `ctypes.POINTER` to the request header.
+    pub fn user_header(slf: &Bound<'_, Self>) -> PyResult<Py<PyAny>> {
+        let this = slf.borrow();
+        payload_access::user_header(
+            slf.as_any(),
+            &this.request_header_type_details,
+            this.user_header_ptr(),
+        )
+    }
+
+    /// Returns the flatbuffer builder to produce the data that shall be sent.
+    pub fn flatbuffer_builder(
+        &self,
+        py: Python<'_>,
+    ) -> PyResult<payload_access::FlatbufferBuilder> {
+        self.builder
+            .get_or_create(py, || self.__available_payload_memory())
+    }
+
+    /// Extracts the value of the uninitialized payload and labels the `RequestMutUninit` as initialized `RequestMut`.
+    ///
+    /// After this call the `RequestMutUninit` is no longer usable!
+    #[pyo3(signature = (root = None))]
+    pub fn assume_init(
+        &self,
+        py: Python<'_>,
+        root: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<RequestMut> {
+        payload_access::assume_init(
+            py,
+            &self.request_payload_type_details,
+            &self.builder,
+            || self.__available_payload_memory(),
+            root,
+            || self.__assume_init(),
+            |buffer_ptr, buffer_len, payload_offset| {
+                self.__assume_init_flatbuffer(buffer_ptr, buffer_len, payload_offset)
+            },
+        )
     }
 }

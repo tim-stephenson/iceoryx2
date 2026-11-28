@@ -87,6 +87,7 @@
 * [#1977](https://github.com/eclipse-iceoryx/iceoryx2/issues/1977) Remove the former gateway core in `iceoryx2-gateway/`, superseded by the link crates
 * [#1977](https://github.com/eclipse-iceoryx/iceoryx2/issues/1977) Tidy up implementation of the link's discovery state
 * [#2010](https://github.com/eclipse-iceoryx/iceoryx2/issues/2010) Receive bytes from a tunnel directly into loaned samples
+* [#2183](https://github.com/eclipse-iceoryx/iceoryx2/issues/2183) Implement all Python binding methods in Rust, so that the type stubs and the API documentation cover the whole API
 
 ### Workflow
 
@@ -100,6 +101,7 @@
 * [#2068](https://github.com/eclipse-iceoryx/iceoryx2/issues/2068) Add `just` script to orechestrate execution of end-to-end tests
 * [#2131](https://github.com/eclipse-iceoryx/iceoryx2/issues/2131) Forward interrupt errors to end-user API
 * [#2181](https://github.com/eclipse-iceoryx/iceoryx2/issues/2181) Consolidate flatc generated bindings and schemas in one crate and verify them in CI against the pinned flatbuffers version
+* [#2183](https://github.com/eclipse-iceoryx/iceoryx2/issues/2183) Show the types of the Python binding methods implemented in Rust in the Python API documentation with `sphinx-autodoc-typehints`
 * [#2201](https://github.com/eclipse-iceoryx/iceoryx2/issues/2201) Publish Linux aarch64 and free-threaded stable ABI (`abi3t`, CPython 3.15+) Python wheels
 
 ### New API features
@@ -232,5 +234,16 @@
         type LocalTrigger = iceoryx2_cal::trigger::recommended::Recommended;
     }
     ```
+
+6. The Python bindings implement all methods of their classes in Rust, which
+   changes the following behaviour:
+
+   * The checks of the payload kind and of the size and alignment of a copied
+     value raise an `AssertionError` also when Python runs with `-O`
+   * The modules `iceoryx2.publish_subscribe_extensions` and
+     `iceoryx2.request_response_extensions` are removed, their methods are part
+     of the classes in `iceoryx2`
+   * The classes report `iceoryx2._iceoryx2` as their module instead of
+     `builtins`, e.g. `<class 'iceoryx2._iceoryx2.Publisher'>`
 
 <!-- markdownlint-enable MD013 -->
